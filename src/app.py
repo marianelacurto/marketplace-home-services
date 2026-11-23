@@ -9,6 +9,7 @@ from flask_jwt_extended import JWTManager
 from src.api.auth import auth_bp
 
 from src.api.models import db
+from src.api.routes import api_bp
 
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(env_path)
@@ -27,6 +28,7 @@ migrate = Migrate(app, db)
 jwt = JWTManager(app)
 
 app.register_blueprint(auth_bp)
+app.register_blueprint(api_bp)
 
 @app.route("/")
 def home():
