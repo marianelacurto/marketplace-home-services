@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
-
-from src.api.models import db, Category
+from flask_jwt_extended import jwt_required, get_jwt_identity
+from src.api.models import db, Category, User, ProfessionalProfile
 
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -46,4 +46,63 @@ def create_category():
     return jsonify({
         "msg": "Category created successfully",
         "category": new_category.serialize()
+    }), 201
+
+@api_bp.route("/professional-profile", methods=["POST"])
+@jwt_required()
+def create_professional_profile():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "professional":
+        return jsonify({
+            "msg": "Only professional users can create a professional profile"
+        }), 403
+
+    existing_profile = db.session.execute(
+        db.select(ProfessionalProfile).where(
+            ProfessionalProfile.user_id == user.id
+        )
+    ).scalar_one_or_none()
+
+    if existing_profile:
+        return jsonify({
+            "msg": "Professional profile already exists"
+        }), 409
+
+    body = request.get_json(silent=True) or {}
+
+    category_id = body.get("category_id")
+    description = body.get("description")
+    service_area = body.get("service_area")
+
+    if not category_id:
+        return jsonify({
+            "msg": "Category is required"
+        }), 400
+
+    category = db.session.get(Category, category_id)
+
+    if category is None:
+        return jsonify({
+            "msg": "Category not found"
+        }), 404
+
+    new_profile = ProfessionalProfile(
+        user_id=user.id,
+        category_id=category.id,
+        description=description,
+        service_area=service_area
+    )
+
+    db.session.add(new_profile)
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Professional profile created successfully",
+        "professional_profile": new_profile.serialize()
     }), 201
