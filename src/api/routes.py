@@ -106,3 +106,88 @@ def create_professional_profile():
         "msg": "Professional profile created successfully",
         "professional_profile": new_profile.serialize()
     }), 201
+
+@api_bp.route("/professional-profile", methods=["GET"])
+@jwt_required()
+def get_professional_profile():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "professional":
+        return jsonify({
+            "msg": "Only professional users have a professional profile"
+        }), 403
+
+    profile = db.session.execute(
+        db.select(ProfessionalProfile).where(
+            ProfessionalProfile.user_id == user.id
+        )
+    ).scalar_one_or_none()
+
+    if profile is None:
+        return jsonify({
+            "msg": "Professional profile not found"
+        }), 404
+
+    return jsonify({
+        "professional_profile": profile.serialize()
+    }), 200
+
+@api_bp.route("/professional-profile", methods=["PUT"])
+@jwt_required()
+def update_professional_profile():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "professional":
+        return jsonify({
+            "msg": "Only professional users can update a professional profile"
+        }), 403
+
+    profile = db.session.execute(
+        db.select(ProfessionalProfile).where(
+            ProfessionalProfile.user_id == user.id
+        )
+    ).scalar_one_or_none()
+
+    if profile is None:
+        return jsonify({
+            "msg": "Professional profile not found"
+        }), 404
+
+    body = request.get_json(silent=True) or {}
+
+    category_id = body.get("category_id")
+    description = body.get("description")
+    service_area = body.get("service_area")
+
+    if category_id is not None:
+        category = db.session.get(Category, category_id)
+
+        if category is None:
+            return jsonify({
+                "msg": "Category not found"
+            }), 404
+
+        profile.category_id = category.id
+
+    if description is not None:
+        profile.description = description
+
+    if service_area is not None:
+        profile.service_area = service_area
+
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Professional profile updated successfully",
+        "professional_profile": profile.serialize()
+    }), 200
