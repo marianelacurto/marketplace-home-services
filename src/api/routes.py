@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from src.api.models import db, Category, User, ProfessionalProfile
+from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest
 
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -190,4 +190,145 @@ def update_professional_profile():
     return jsonify({
         "msg": "Professional profile updated successfully",
         "professional_profile": profile.serialize()
+    }), 200
+
+@api_bp.route("/service-requests", methods=["POST"])
+@jwt_required()
+def create_service_request():
+    user_id = int(get_jwt_identity())
+
+    client = db.session.get(User, user_id)
+
+    if client is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if client.role != "client":
+        return jsonify({
+            "msg": "Only clients can create service requests"
+        }), 403
+
+    body = request.get_json(silent=True) or {}
+
+    professional_id = body.get("professional_id")
+    description = body.get("description")
+
+    if not professional_id:
+        return jsonify({
+            "msg": "Professional is required"
+        }), 400
+
+    if not description:
+        return jsonify({
+            "msg": "Description is required"
+        }), 400
+
+    professional = db.session.get(User, professional_id)
+
+    if professional is None:
+        return jsonify({
+            "msg": "Professional not found"
+        }), 404
+
+    if professional.role != "professional":
+        return jsonify({
+            "msg": "Selected user is not a professional"
+        }), 400
+
+    new_request = ServiceRequest(
+        client_id=client.id,
+        professional_id=professional.id,
+        description=description
+    )
+
+    db.session.add(new_request)
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Service request created successfully",
+        "service_request": new_request.serialize()
+    }), 201
+
+@api_bp.route("/service-requests", methods=["GET"])
+@jwt_required()
+def get_service_requests():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role == "client":
+        service_requests = db.session.execute(
+            db.select(ServiceRequest).where(
+                ServiceRequest.client_id == user.id
+            )
+        ).scalars().all()
+
+    elif user.role == "professional":
+        service_requests = db.session.execute(
+            db.select(ServiceRequest).where(
+                ServiceRequest.professional_id == user.id
+            )
+        ).scalars().all()
+
+    else:
+        return jsonify({
+            "msg": "Invalid user role"
+        }), 403
+
+    return jsonify([
+        service_request.serialize()
+        for service_request in service_requests
+    ]), 200
+
+@api_bp.route("/service-requests/<int:request_id>/status", methods=["PUT"])
+@jwt_required()
+def update_service_request_status(request_id):
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "professional":
+        return jsonify({
+            "msg": "Only professionals can update service request status"
+        }), 403
+
+    service_request = db.session.get(ServiceRequest, request_id)
+
+    if service_request is None:
+        return jsonify({
+            "msg": "Service request not found"
+        }), 404
+
+    if service_request.professional_id != user.id:
+        return jsonify({
+            "msg": "You cannot update this service request"
+        }), 403
+
+    body = request.get_json(silent=True) or {}
+    new_status = body.get("status")
+
+    allowed_transitions = {
+        "pending": "accepted",
+        "accepted": "completed"
+    }
+
+    expected_status = allowed_transitions.get(service_request.status)
+
+    if new_status != expected_status:
+        return jsonify({
+            "msg": f"Invalid status transition from {service_request.status}"
+        }), 400
+
+    service_request.status = new_status
+
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Service request status updated successfully",
+        "service_request": service_request.serialize()
     }), 200
