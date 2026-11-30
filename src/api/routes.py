@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest
+from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest, Review
 
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -332,3 +332,95 @@ def update_service_request_status(request_id):
         "msg": "Service request status updated successfully",
         "service_request": service_request.serialize()
     }), 200
+
+@api_bp.route("/service-requests/<int:request_id>/review", methods=["POST"])
+@jwt_required()
+def create_review(request_id):
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "client":
+        return jsonify({
+            "msg": "Only clients can create reviews"
+        }), 403
+
+    service_request = db.session.get(ServiceRequest, request_id)
+
+    if service_request is None:
+        return jsonify({
+            "msg": "Service request not found"
+        }), 404
+
+    if service_request.client_id != user.id:
+        return jsonify({
+            "msg": "You cannot review this service request"
+        }), 403
+
+    if service_request.status != "completed":
+        return jsonify({
+            "msg": "The service must be completed before leaving a review"
+        }), 400
+
+    existing_review = db.session.execute(
+        db.select(Review).where(
+            Review.service_request_id == service_request.id
+        )
+    ).scalar_one_or_none()
+
+    if existing_review:
+        return jsonify({
+            "msg": "This service request already has a review"
+        }), 409
+
+    body = request.get_json(silent=True) or {}
+
+    rating = body.get("rating")
+    comment = body.get("comment")
+
+    if rating is None:
+        return jsonify({
+            "msg": "Rating is required"
+        }), 400
+
+    if not isinstance(rating, int) or rating < 1 or rating > 5:
+        return jsonify({
+            "msg": "Rating must be an integer between 1 and 5"
+        }), 400
+
+    new_review = Review(
+        service_request_id=service_request.id,
+        rating=rating,
+        comment=comment
+    )
+
+    db.session.add(new_review)
+
+    reviews = db.session.execute(
+        db.select(Review)
+        .join(ServiceRequest)
+        .where(ServiceRequest.professional_id == service_request.professional_id)
+    ).scalars().all()
+
+    ratings = [review.rating for review in reviews]
+
+    average_rating = sum(ratings) / len(ratings)
+
+    professional_profile = db.session.execute(
+        db.select(ProfessionalProfile).where(
+            ProfessionalProfile.user_id == service_request.professional_id
+        )
+    ).scalar_one_or_none()
+
+    if professional_profile:
+        professional_profile.average_rating = average_rating
+
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Review created successfully",
+        "review": new_review.serialize()
+    }), 201
