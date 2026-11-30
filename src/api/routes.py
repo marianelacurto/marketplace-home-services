@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest, Review
+from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest, Review, Message
 
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -424,3 +424,92 @@ def create_review(request_id):
         "msg": "Review created successfully",
         "review": new_review.serialize()
     }), 201
+
+@api_bp.route("/service-requests/<int:request_id>/messages", methods=["POST"])
+@jwt_required()
+def create_message(request_id):
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    service_request = db.session.get(ServiceRequest, request_id)
+
+    if service_request is None:
+        return jsonify({"msg": "Service request not found"}), 404
+
+    allowed_users = [
+        service_request.client_id,
+        service_request.professional_id
+    ]
+
+    if user.id not in allowed_users:
+        return jsonify({
+            "msg": "You are not part of this service request"
+        }), 403
+
+    body = request.get_json(silent=True) or {}
+    content = body.get("content")
+
+    if not content:
+        return jsonify({
+            "msg": "Message content is required"
+        }), 400
+
+    if user.id == service_request.client_id:
+        receiver_id = service_request.professional_id
+    else:
+        receiver_id = service_request.client_id
+
+    new_message = Message(
+        sender_id=user.id,
+        receiver_id=receiver_id,
+        service_request_id=service_request.id,
+        content=content
+    )
+
+    db.session.add(new_message)
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Message sent successfully",
+        "message": new_message.serialize()
+    }), 201
+
+@api_bp.route("/service-requests/<int:request_id>/messages", methods=["GET"])
+@jwt_required()
+def get_messages(request_id):
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    service_request = db.session.get(ServiceRequest, request_id)
+
+    if service_request is None:
+        return jsonify({"msg": "Service request not found"}), 404
+
+    allowed_users = [
+        service_request.client_id,
+        service_request.professional_id
+    ]
+
+    if user.id not in allowed_users:
+        return jsonify({
+            "msg": "You are not part of this service request"
+        }), 403
+
+    messages = db.session.execute(
+        db.select(Message)
+        .where(Message.service_request_id == service_request.id)
+        .order_by(Message.created_at)
+    ).scalars().all()
+
+    return jsonify([
+        message.serialize()
+        for message in messages
+    ]), 200
