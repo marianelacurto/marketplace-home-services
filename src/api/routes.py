@@ -1,9 +1,30 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest, Review, Message
+from math import radians, sin, cos, sqrt, atan2
 
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
+
+def haversine_distance(lat1, lon1, lat2, lon2):
+    earth_radius_km = 6371
+
+    lat1 = radians(lat1)
+    lon1 = radians(lon1)
+    lat2 = radians(lat2)
+    lon2 = radians(lon2)
+
+    delta_lat = lat2 - lat1
+    delta_lon = lon2 - lon1
+
+    a = (
+        sin(delta_lat / 2) ** 2
+        + cos(lat1) * cos(lat2) * sin(delta_lon / 2) ** 2
+    )
+
+    c = 2 * atan2(sqrt(a), sqrt(1 - a))
+
+    return earth_radius_km * c
 
 
 @api_bp.route("/categories", methods=["GET"])
@@ -513,3 +534,113 @@ def get_messages(request_id):
         message.serialize()
         for message in messages
     ]), 200
+
+@api_bp.route("/professionals", methods=["GET"])
+def get_professionals():
+    category_id = request.args.get("category_id", type=int)
+
+    query = db.select(ProfessionalProfile)
+
+    if category_id:
+        query = query.where(
+            ProfessionalProfile.category_id == category_id
+        )
+
+    professionals = db.session.execute(
+        query
+    ).scalars().all()
+
+    return jsonify([
+        professional.serialize()
+        for professional in professionals
+    ]), 200
+
+@api_bp.route("/professionals/<int:professional_id>", methods=["GET"])
+def get_professional(professional_id):
+    professional = db.session.get(
+        ProfessionalProfile,
+        professional_id
+    )
+
+    if professional is None:
+        return jsonify({
+            "msg": "Professional not found"
+        }), 404
+
+    return jsonify({
+        "professional": professional.serialize()
+    }), 200
+
+@api_bp.route("/users/location", methods=["PUT"])
+@jwt_required()
+def update_user_location():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    body = request.get_json(silent=True) or {}
+
+    address = body.get("address")
+    latitude = body.get("latitude")
+    longitude = body.get("longitude")
+
+    if latitude is None or longitude is None:
+        return jsonify({
+            "msg": "Latitude and longitude are required"
+        }), 400
+
+    user.address = address
+    user.latitude = latitude
+    user.longitude = longitude
+
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Location updated successfully",
+        "user": user.serialize()
+    }), 200
+
+@api_bp.route("/professionals/nearby", methods=["GET"])
+def get_nearby_professionals():
+    latitude = request.args.get("latitude", type=float)
+    longitude = request.args.get("longitude", type=float)
+    radius = request.args.get("radius", default=20, type=float)
+
+    if latitude is None or longitude is None:
+        return jsonify({
+            "msg": "Latitude and longitude are required"
+        }), 400
+
+    professionals = db.session.execute(
+        db.select(ProfessionalProfile)
+    ).scalars().all()
+
+    nearby_professionals = []
+
+    for professional in professionals:
+        user = professional.user
+
+        if user.latitude is None or user.longitude is None:
+            continue
+
+        distance = haversine_distance(
+            latitude,
+            longitude,
+            user.latitude,
+            user.longitude
+        )
+
+        if distance <= radius:
+            professional_data = professional.serialize()
+            professional_data["distance_km"] = round(distance, 2)
+
+            nearby_professionals.append(professional_data)
+
+    nearby_professionals.sort(
+        key=lambda professional: professional["distance_km"]
+    )
+
+    return jsonify(nearby_professionals), 200
