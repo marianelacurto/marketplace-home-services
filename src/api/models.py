@@ -137,6 +137,11 @@ class ProfessionalProfile(db.Model):
         back_populates="professionals"
     )
 
+    portfolio_images: Mapped[list["PortfolioImage"]] = relationship(
+    back_populates="professional_profile",
+    cascade="all, delete-orphan"
+    )
+
     def serialize(self):
         return {
             "id": self.id,
@@ -312,5 +317,42 @@ class Review(db.Model):
             "service_request_id": self.service_request_id,
             "rating": self.rating,
             "comment": self.comment,
+            "created_at": self.created_at.isoformat() if self.created_at else None
+        }
+
+class PortfolioImage(db.Model):
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    professional_profile_id: Mapped[int] = mapped_column(
+        ForeignKey("professional_profile.id"),
+        nullable=False
+    )
+
+    image_url: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False
+    )
+
+    caption: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False
+    )
+
+    professional_profile: Mapped["ProfessionalProfile"] = relationship(
+        back_populates="portfolio_images"
+    )
+
+    def serialize(self):
+        return {
+            "id": self.id,
+            "professional_profile_id": self.professional_profile_id,
+            "image_url": self.image_url,
+            "caption": self.caption,
             "created_at": self.created_at.isoformat() if self.created_at else None
         }

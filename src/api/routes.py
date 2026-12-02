@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest, Review, Message
+from src.api.models import db, Category, User, ProfessionalProfile, ServiceRequest, Review, Message, PortfolioImage
 from math import radians, sin, cos, sqrt, atan2
 
 
@@ -567,8 +567,37 @@ def get_professional(professional_id):
             "msg": "Professional not found"
         }), 404
 
+    reviews = db.session.execute(
+        db.select(Review)
+        .join(ServiceRequest)
+        .where(
+            ServiceRequest.professional_id == professional.user_id
+        )
+        .order_by(Review.created_at.desc())
+    ).scalars().all()
+
+    portfolio_images = db.session.execute(
+        db.select(PortfolioImage)
+        .where(
+            PortfolioImage.professional_profile_id == professional.id
+        )
+        .order_by(PortfolioImage.created_at.desc())
+    ).scalars().all()
+
+    professional_data = professional.serialize()
+
+    professional_data["reviews"] = [
+        review.serialize()
+        for review in reviews
+    ]
+
+    professional_data["portfolio_images"] = [
+        image.serialize()
+        for image in portfolio_images
+    ]
+
     return jsonify({
-        "professional": professional.serialize()
+        "professional": professional_data
     }), 200
 
 @api_bp.route("/users/location", methods=["PUT"])
@@ -644,3 +673,92 @@ def get_nearby_professionals():
     )
 
     return jsonify(nearby_professionals), 200
+
+@api_bp.route("/professional-profile/portfolio", methods=["POST"])
+@jwt_required()
+def add_portfolio_image():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "professional":
+        return jsonify({
+            "msg": "Only professionals can add portfolio images"
+        }), 403
+
+    profile = db.session.execute(
+        db.select(ProfessionalProfile).where(
+            ProfessionalProfile.user_id == user.id
+        )
+    ).scalar_one_or_none()
+
+    if profile is None:
+        return jsonify({
+            "msg": "Professional profile not found"
+        }), 404
+
+    body = request.get_json(silent=True) or {}
+
+    image_url = body.get("image_url")
+    caption = body.get("caption")
+
+    if not image_url:
+        return jsonify({
+            "msg": "Image URL is required"
+        }), 400
+
+    new_image = PortfolioImage(
+        professional_profile_id=profile.id,
+        image_url=image_url,
+        caption=caption
+    )
+
+    db.session.add(new_image)
+    db.session.commit()
+
+    return jsonify({
+        "msg": "Portfolio image added successfully",
+        "portfolio_image": new_image.serialize()
+    }), 201
+
+@api_bp.route("/professional-profile/portfolio", methods=["GET"])
+@jwt_required()
+def get_portfolio_images():
+    user_id = int(get_jwt_identity())
+
+    user = db.session.get(User, user_id)
+
+    if user is None:
+        return jsonify({"msg": "User not found"}), 404
+
+    if user.role != "professional":
+        return jsonify({
+            "msg": "Only professionals have a portfolio"
+        }), 403
+
+    profile = db.session.execute(
+        db.select(ProfessionalProfile).where(
+            ProfessionalProfile.user_id == user.id
+        )
+    ).scalar_one_or_none()
+
+    if profile is None:
+        return jsonify({
+            "msg": "Professional profile not found"
+        }), 404
+
+    images = db.session.execute(
+        db.select(PortfolioImage)
+        .where(
+            PortfolioImage.professional_profile_id == profile.id
+        )
+        .order_by(PortfolioImage.created_at.desc())
+    ).scalars().all()
+
+    return jsonify([
+        image.serialize()
+        for image in images
+    ]), 200
