@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+
 function HomePage() {
   return (
     <div className="container py-5">
@@ -7,13 +9,18 @@ function HomePage() {
             <div className="card-body p-4 p-md-5">
               <h1 className="h2 mb-3">Marketplace de servicios para el hogar</h1>
               <p className="lead text-secondary mb-4">
-                Frontend inicializado con React, Vite, React Router DOM y
-                Bootstrap. Esta pantalla es provisional y sirve para comprobar
-                que la aplicación arranca correctamente.
+                Encuentra profesionales cercanos o muestra tu trabajo. Esta
+                Home es provisional: las pantallas de negocio se irán
+                conectando a la API por bloques.
               </p>
-              <button type="button" className="btn btn-primary">
-                Bootstrap activo
-              </button>
+              <div className="d-flex flex-wrap gap-2">
+                <Link to="/professionals" className="btn btn-primary">
+                  Buscar profesionales
+                </Link>
+                <Link to="/register" className="btn btn-outline-primary">
+                  Crear cuenta
+                </Link>
+              </div>
             </div>
           </div>
         </div>

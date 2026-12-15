@@ -1,14 +1,38 @@
-import { Link, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
+
+function navClass({ isActive }) {
+  return isActive ? 'nav-link active' : 'nav-link'
+}
 
 function PublicLayout() {
   return (
     <div className="d-flex flex-column min-vh-100">
-      <nav className="navbar navbar-expand-lg navbar-dark bg-primary">
+      <nav className="navbar navbar-expand navbar-dark bg-primary">
         <div className="container">
           <Link className="navbar-brand" to="/">
             Home Services
           </Link>
-          <span className="navbar-text text-white-50">MVP frontend</span>
+          <div className="navbar-nav flex-row flex-wrap gap-1">
+            <NavLink to="/" end className={navClass}>
+              Inicio
+            </NavLink>
+            <NavLink to="/professionals" className={navClass}>
+              Profesionales
+            </NavLink>
+            <NavLink to="/login" className={navClass}>
+              Login
+            </NavLink>
+            <NavLink to="/register" className={navClass}>
+              Registro
+            </NavLink>
+            {/* Temporal: quitar estos accesos cuando exista AuthContext */}
+            <NavLink to="/client/dashboard" className={navClass}>
+              Área cliente
+            </NavLink>
+            <NavLink to="/professional/dashboard" className={navClass}>
+              Área profesional
+            </NavLink>
+          </div>
         </div>
       </nav>
 
